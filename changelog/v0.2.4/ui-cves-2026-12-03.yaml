@@ -1,0 +1,4 @@
+changelog:
+  - type: NON_USER_FACING
+    description: >-
+      Bump react-router, ws, fast-xml-parser and cross-spawn, drop the orphaned tar resolution in the UI, and move e2e tar to 7.5.24
