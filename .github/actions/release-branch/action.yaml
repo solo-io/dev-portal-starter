@@ -1,0 +1,22 @@
+name: Release branch
+description: Creates or updates the release branch for a tag and pushes it, keeping the branch's own workflow files.
+inputs:
+  tag:
+    description: Release tag, e.g. v1.2.3.
+    required: true
+outputs:
+  branch:
+    description: Release branch, e.g. v1.2.x.
+    value: ${{ steps.run.outputs.branch }}
+  left-out:
+    description: Workflow files whose changes on main were left out; empty if none.
+    value: ${{ steps.run.outputs.left-out }}
+runs:
+  using: "composite"
+  steps:
+    - id: run
+      shell: bash
+      env:
+        RELEASE_TAG: ${{ inputs.tag }}
+      run: |
+        "$GITHUB_ACTION_PATH/release-branch.sh" || [ $? -eq 3 ]
