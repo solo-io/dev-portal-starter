@@ -1,0 +1,6 @@
+changelog:
+  - type: NON_USER_FACING
+    resolvesIssue: false
+    description: >-
+      Release with the job token instead of the org PAT. Updating a release
+      branch keeps its own workflow files and flags any left out.

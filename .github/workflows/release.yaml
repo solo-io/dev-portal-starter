@@ -8,51 +8,46 @@ on:
 jobs:
   branchAndPublishImage:
     runs-on: ubuntu-24.04
+    # Pushes the release branch with the checkout's job token.
+    permissions:
+      contents: write
 
     env:
       RELEASE_TAG: ${{ github.event.release.tag_name }}
       GIT_USER_NAME: soloio-bot
       GIT_USER_EMAIL: soloio-bot@github.com
-      GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Full history, so updating the release branch is a real three-way merge.
+          fetch-depth: 0
 
       - uses: ./.github/actions/build-ui
 
       - name: Setup Git
         run: |
-          git config user.name $GIT_USER_NAME
-          git config user.email $GIT_USER_EMAIL
-          git config --global url."https://${GH_TOKEN}@github.com/solo-io/".insteadOf "https://github.com/solo-io/"
+          git config user.name "$GIT_USER_NAME"
+          git config user.email "$GIT_USER_EMAIL"
           git config --global pull.rebase false
           git fetch --prune
 
       - name: Create/update release branch
-        run: |
-          RELEASE_BRANCH=$(echo $RELEASE_TAG | sed 's|\.[0-9]*$|\.x|g')
-          # Check if the release branch exists.
-          if [ $(git ls-remote origin --heads $RELEASE_BRANCH | wc -l) -eq 0 ]; then
-            # If it doesn't exist, we can create it and push to it.
-            echo "Branch $RELEASE_BRANCH does not exist, so it will be created."
-            git checkout -b $RELEASE_BRANCH
-            git push --set-upstream origin $RELEASE_BRANCH 
-          else
-            # Else, we need to update it.
-            echo "Branch $RELEASE_BRANCH exists, so it will be updated."
-            git checkout $RELEASE_BRANCH
-            git pull origin main -X theirs --allow-unrelated-histories
-            git push origin $RELEASE_BRANCH 
-          fi
+        id: branch
+        uses: ./.github/actions/release-branch
+        with:
+          tag: ${{ env.RELEASE_TAG }}
 
       - name: Update version in package.json
+        env:
+          RELEASE_BRANCH: ${{ steps.branch.outputs.branch }}
         run: |
-          RELEASE_VERSION=$(echo $RELEASE_TAG | sed 's|v||g')
+          RELEASE_VERSION=${RELEASE_TAG//v/}
           sed -i "s|\"version\"\:[[:space:]]*\"[0-9]*\.[0-9]*\.[0-9]*\"|\"version\"\: \"$RELEASE_VERSION\"|" ./projects/ui/package.json
           git add ./projects/ui/package.json || true
           git commit -m "Update package.json version information for $RELEASE_TAG" || true
-          git push origin $RELEASE_BRANCH
+          git push origin "$RELEASE_BRANCH"
 
       - name: Gcloud Auth
         uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
@@ -77,4 +72,13 @@ jobs:
 
       - name: Build and push Docker image
         run: |
-          docker buildx build --push --platform linux/amd64,linux/arm64 --progress=plain --tag gcr.io/solo-public/docs/portal-frontend:${RELEASE_TAG} --tag gcr.io/solo-public/docs/portal-frontend:latest .
+          docker buildx build --push --platform linux/amd64,linux/arm64 --progress=plain --tag "gcr.io/solo-public/docs/portal-frontend:${RELEASE_TAG}" --tag gcr.io/solo-public/docs/portal-frontend:latest .
+
+      - name: Fail if workflow changes were left out
+        if: steps.branch.outputs.left-out != ''
+        env:
+          RELEASE_BRANCH: ${{ steps.branch.outputs.branch }}
+          LEFT_OUT: ${{ steps.branch.outputs.left-out }}
+        run: |
+          echo "The image is published, but $RELEASE_BRANCH kept its own copies of: $LEFT_OUT. See the job summary."
+          exit 1
