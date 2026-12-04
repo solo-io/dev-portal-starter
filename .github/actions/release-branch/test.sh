@@ -22,6 +22,7 @@ mkdir -p "$tmp/dev/.github/workflows" "$tmp/dev/app"
 echo release-v1 >"$tmp/dev/.github/workflows/release.yaml"
 echo e2e-v1 >"$tmp/dev/.github/workflows/e2e.yaml"
 echo app-v1 >"$tmp/dev/app/file"
+echo extra-v1 >"$tmp/dev/app/extra"
 dev add -A
 dev commit -q -m init
 dev push -q origin main
@@ -91,6 +92,47 @@ check "exit 0" [ "$rc" -eq 0 ]
 check "branch has main's app change" [ "$(remote_file v1.0.x app/file)" = app-v4 ]
 check "branch still keeps its workflow" [ "$(remote_file v1.0.x .github/workflows/release.yaml)" = release-v1 ]
 check "no notice" no_notice
+
+echo "# main edits a workflow the branch left out (modify/delete conflict)"
+echo new-v2 >"$tmp/dev/.github/workflows/new.yaml"
+echo app-v5 >"$tmp/dev/app/file"
+dev commit -q -am "app-v5, edit new.yaml"
+dev push -q origin main
+release v1.0.4
+check "exit 3" [ "$rc" -eq 3 ]
+check "branch has main's app change" [ "$(remote_file v1.0.x app/file)" = app-v5 ]
+check "branch still drops added workflow" no_remote_file v1.0.x .github/workflows/new.yaml
+check "branch still keeps its workflow" [ "$(remote_file v1.0.x .github/workflows/release.yaml)" = release-v1 ]
+check "left-out output" grep -qx 'left-out=.github/workflows/new.yaml' <<<"$gh_output"
+check "summary lists new.yaml" grep -qF -- "- \`.github/workflows/new.yaml\`" <<<"$summary"
+
+echo "# main deletes a workflow whose update the branch left out (modify/delete conflict)"
+dev rm -q .github/workflows/release.yaml
+echo app-v6 >"$tmp/dev/app/file"
+dev commit -q -am "app-v6, delete release.yaml"
+dev push -q origin main
+release v1.0.5
+check "exit 3" [ "$rc" -eq 3 ]
+check "branch has main's app change" [ "$(remote_file v1.0.x app/file)" = app-v6 ]
+check "branch keeps workflow main deleted" [ "$(remote_file v1.0.x .github/workflows/release.yaml)" = release-v1 ]
+check "left-out output" grep -qx 'left-out=.github/workflows/release.yaml' <<<"$gh_output"
+check "summary lists release.yaml" grep -qF -- "- \`.github/workflows/release.yaml\`" <<<"$summary"
+
+echo "# conflict outside .github/workflows fails"
+dev fetch -q origin
+dev checkout -q -b hotfix origin/v1.0.x
+echo extra-hotfix >"$tmp/dev/app/extra"
+dev commit -q -am "hotfix on the release branch"
+dev push -q origin HEAD:v1.0.x
+dev checkout -q main
+dev rm -q app/extra
+dev commit -q -m "delete app/extra"
+dev push -q origin main
+before=$(git -C "$tmp/origin.git" rev-parse v1.0.x)
+release v1.0.6
+check "exit 1" [ "$rc" -eq 1 ]
+check "conflict annotation" grep -q '^::error title=Merge conflict in v1.0.x::.*app/extra' <<<"$out"
+check "branch not pushed" [ "$(git -C "$tmp/origin.git" rev-parse v1.0.x)" = "$before" ]
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures failure(s)"

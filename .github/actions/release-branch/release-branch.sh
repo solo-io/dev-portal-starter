@@ -6,7 +6,8 @@
 # Run from the repo root, with origin set.
 # Writes to GITHUB_OUTPUT: branch, and left-out (space-separated workflow files
 # whose changes on main were not taken). Writes a notice to GITHUB_STEP_SUMMARY.
-# Exit codes: 0 pushed; 3 pushed, but workflow changes were left out; else failed.
+# Exit codes: 0 pushed; 3 pushed, but workflow changes were left out; else failed
+# (including a merge conflict outside .github/workflows/).
 set -euo pipefail
 
 readonly workflows=.github/workflows
@@ -31,7 +32,7 @@ notice() {
       echo
       printf '%s\n' "$files" | sed "s/.*/- \`&\`/"
       echo
-      echo "The branch and image were published anyway. To finish the release, either:"
+      echo "The branch was pushed. The image is built and pushed next, then the run fails so you're notified. To finish the release, either:"
       echo
       echo "1. apply these changes to \`$branch\` by hand, or"
       echo "2. move whatever the release needs bumped out of \`$workflows/\`."
@@ -41,7 +42,7 @@ notice() {
 
 main() {
   local tag=${RELEASE_TAG:?RELEASE_TAG is required}
-  local branch pre left_out
+  local branch pre rc left_out msg
   branch=$(printf '%s\n' "$tag" | sed 's|\.[0-9]*$|.x|')
   output branch "$branch"
 
@@ -56,20 +57,37 @@ main() {
   git fetch origin main "$branch"
   git checkout -B "$branch" "origin/$branch"
   pre=$(git rev-parse HEAD)
-  git merge --no-ff --no-edit -X theirs --allow-unrelated-histories origin/main
-
-  left_out=$(git diff --name-only "$pre" HEAD -- "$workflows")
-  if [ -z "$left_out" ]; then
+  rc=0
+  git merge --no-ff --no-commit -X theirs --allow-unrelated-histories origin/main || rc=$?
+  if ! git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+    [ "$rc" -eq 0 ] || return "$rc"
     git push origin "$branch"
     return 0
   fi
 
-  # Amend the merge so no pushed commit changes a workflow file.
-  git rm -r -q --ignore-unmatch -- "$workflows"
+  # What the merge took or conflicted on from main's workflows.
+  left_out=$({
+    git diff --name-only "$pre" -- "$workflows"
+    git ls-files -u -- "$workflows" | cut -f2
+  } | sort -u)
+
+  # Keep the branch's workflows; this also resolves conflicts there.
+  git rm -r -q -f --ignore-unmatch -- "$workflows"
   if git cat-file -e "$pre:$workflows" 2>/dev/null; then
     git checkout "$pre" -- "$workflows"
   fi
-  git commit --amend -q -m "$(git log -1 --format=%B)" \
+  if [ -n "$(git ls-files -u)" ]; then
+    echo "::error title=Merge conflict in $branch::main doesn't merge into $branch cleanly: $(git ls-files -u | cut -f2 | sort -u | paste -sd' ' -)"
+    return 1
+  fi
+
+  msg=$(cat "$(git rev-parse --git-path MERGE_MSG)")
+  if [ -z "$left_out" ]; then
+    git commit -q --cleanup=strip -m "$msg"
+    git push origin "$branch"
+    return 0
+  fi
+  git commit -q --cleanup=strip -m "$msg" \
     -m "Kept $branch's workflow files; left out main's changes to:" \
     -m "$left_out"
   git push origin "$branch"
