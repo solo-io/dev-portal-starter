@@ -1,0 +1,4 @@
+changelog:
+  - type: NON_USER_FACING
+    description: >-
+      Bump node-gyp and drop the tar pin in e2e, and move the server build to golang 1.26.12
