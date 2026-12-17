@@ -39,6 +39,7 @@
     "react-router": "^8.5.1",
     "redoc": "^2.5.3",
     "remark-gfm": "^4.0.0",
+    "semver": "^7.6.2",
     "storybook": "^8.6.19",
     "styled-components": "^5.3.6",
     "swagger-ui": "^5.32.12",
@@ -72,13 +73,13 @@
     "jsdom": "^26.1.0",
     "lint-staged": "^13.1.2",
     "typescript": "5.0.4",
-    "vite": "^6.4.4",
+    "vite": "^6.4.6",
     "vite-plugin-eslint": "^1.8.1",
     "vite-plugin-svgr": "^4.3.0",
     "vitest": "^5.0.3"
   },
   "resolutions": {
-    "vite": "^6.4.4",
+    "vite": "^6.4.6",
     "source-map-js": "^1.2.2",
     "micromatch": "^4.0.8",
     "sha.js": "^2.4.12",
