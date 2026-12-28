@@ -1,0 +1,4 @@
+changelog:
+  - type: NON_USER_FACING
+    description: >-
+      Bump axios past 1.22 and jsdom to 29 in the portal UI
