@@ -1,0 +1,4 @@
+changelog:
+  - type: NON_USER_FACING
+    description: >-
+      Refresh ws, js-yaml and e2e tar lockfile entries to patched releases
